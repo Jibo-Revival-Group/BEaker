@@ -1085,8 +1085,19 @@ def verify_sig_v4(
     return True, access_key, scope
 
 
+class BodyTooLarge(Exception):
+    pass
+
+
+# Largest POST body accepted. Robot calls are small JSON or a photo for Media.Create; backups stream through PUT.
+MAX_BODY = 32 * 1024 * 1024
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "jibo-ota-server/1.0"
+    # Drop a connection that sends or reads nothing for this long, so slow clients can't hold every thread.
+    # Robots give up on an idle download after 120 s themselves.
+    timeout = 180
     catalog: Catalog
     config: dict[str, Any]
     backups: BackupStore
@@ -1102,15 +1113,22 @@ class Handler(BaseHTTPRequestHandler):
         return {k.lower(): v for k, v in self.headers.items()}
 
     def _read_body(self) -> bytes:
-        length = int(self.headers.get("Content-Length", "0") or 0)
+        """The request body, or BodyTooLarge (a 413) when it is bigger than any robot call sends."""
+        try:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            raise BodyTooLarge("bad Content-Length") from None
+        if length < 0 or length > MAX_BODY:
+            raise BodyTooLarge(f"Content-Length {length}")
         if length > 0:
             return self.rfile.read(length)
         # Chunked / unknown length: drain until EOF (rare for classic JSC).
         te = (self.headers.get("Transfer-Encoding") or "").lower()
         if "chunked" in te:
             chunks: list[bytes] = []
+            total = 0
             while True:
-                line = self.rfile.readline()
+                line = self.rfile.readline(1024)
                 if not line:
                     break
                 try:
@@ -1124,6 +1142,9 @@ class Handler(BaseHTTPRequestHandler):
                         if trailer in (b"\r\n", b"\n", b""):
                             break
                     break
+                total += size
+                if total > MAX_BODY:
+                    raise BodyTooLarge("chunked body")
                 chunks.append(self.rfile.read(size))
                 self.rfile.read(2)  # CRLF
             return b"".join(chunks)
@@ -1601,7 +1622,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self) -> None:  # noqa: N802
-        body = self._read_body()
+        try:
+            body = self._read_body()
+        except BodyTooLarge as exc:
+            log_line(f"POST refused from {self.client_address[0]}: {exc}")
+            self.close_connection = True  # the body is left unread
+            self._send_error_json(413, "RequestEntityTooLarge", "request body too large")
+            return
         if urlparse(self.path).path == EBAY_DELETION_PATH:  # eBay's signed notice, not a robot call
             log_line(f"eBay account-deletion notice bytes={len(body)}")
             self.send_response(204)

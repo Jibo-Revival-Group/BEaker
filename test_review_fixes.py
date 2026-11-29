@@ -112,6 +112,18 @@ def body_checks(base: str, work: Path) -> None:
                 check(f"{target} non-object body {raw!r} is a 400 JSON error", False, repr(exc))
 
 
+def size_checks(base: str, work: Path) -> None:
+    # A huge Content-Length is refused before any body is read, so it can't fill the server's memory.
+    for length in ("999999999999", "-5", "abc"):
+        with socket.create_connection(("127.0.0.1", int(base.rsplit(":", 1)[1])), timeout=10) as s:
+            s.sendall(f"POST / HTTP/1.1\r\nHost: x\r\nX-Amz-Target: Update_20160301.ListUpdates\r\n"
+                      f"Content-Length: {length}\r\n\r\n".encode())
+            reply = s.recv(4096).decode(errors="replace")
+        check(f"Content-Length {length} is a 413", reply.startswith("HTTP/1.0 413") or reply.startswith("HTTP/1.1 413"), reply[:60])
+    status, _ = call(base, "Loop_20160324.ListLoops", {})
+    check("server still answers after refused bodies", status == 200, str(status))
+
+
 def key_checks(base: str, work: Path) -> None:
     loop_a = loop_of(base, "robot-a")
     status, _ = call(base, "Key_20160201.Backup",
@@ -162,7 +174,7 @@ def main() -> int:
                     break
                 except OSError:
                     time.sleep(0.05)
-            for checks in (key_checks, backup_checks, concurrency_checks, body_checks):
+            for checks in (key_checks, backup_checks, concurrency_checks, body_checks, size_checks):
                 try:
                     checks(base, work)
                 except Exception as exc:  # a dropped connection is a failure, not a crash of the suite

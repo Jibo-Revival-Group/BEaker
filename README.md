@@ -13,8 +13,26 @@ BEaker you get zero extra capability from using the BEam update script, and it m
 troubleshooting on the Discord quite difficult as we are unaware as to what version
 of BEam or other Jibo Software you may be running. Another reason you shouldn't self-host
 BEaker is that it has many environment specific code, that is specifically so that it will
-run well on the 5x1 servers. There may also be a few security flaws, idk, I don't really
-care. Host it if you'd like, I just don't encourage you do so.
+run well on the 5x1 servers. Host it if you'd like, I just don't encourage you to do so.
+
+## Security
+
+BEaker installs software on people's robots, so it keeps as little as it can and
+checks what it does keep:
+
+- Update packages are offered with a SHA-1 that the robot checks before installing.
+- Backup and media uploads are read and thrown away; only small metadata is kept.
+- A backup upload URL works once, for the robot that asked for it, and expires.
+- Encryption-key backups can only be read back by the robot whose loop they belong to,
+  with the right password hash.
+- Store files from other people's repositories are served as plain text in a sandbox,
+  so they can't run as pages on this site.
+- Reloading the catalog only works from the local network.
+- Oversized request bodies are refused, and idle connections are closed.
+
+Found a security problem? Please report it privately through
+[GitHub's "Report a vulnerability"](https://github.com/Jibo-Revival-Group/BEaker/security/advisories/new)
+on this repository rather than in a public issue.
 
 ## Compatibility no-ops
 
