@@ -1736,8 +1736,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"uploadUrl": f"https://{host}/logs/discard"} if op.endswith("Async") or op == "PutAsrBinary" else {})
             return
         if op == "StoreVote":
-            # BEacon's Store star. Counted only for a robot that acts like one here (store_voter_problem) and that
-            # BEefy agrees has really been talking to 5x1 (it forwards this same request); one star per robot name.
+            # BEacon's Store star. Counted only for a robot that acts like one here (store_voter_problem); one star
+            # per robot name. (BEefy can't vouch: its turn history is keyed by the robot's account id, not this name.)
             repo, starred = payload.get("repo"), payload.get("starred")
             name = self._headers_lower().get("x-jibo-robotid", "").strip()
             if not robot_id:
@@ -1748,10 +1748,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_error_json(404, "NotFound", "not in the 5x1 Store")
             else:
                 problem = store_voter_problem(self.robots.get(robot_id), name, int(time.time() * 1000))
-                if problem is None:
-                    got = self._post_beefy(body)
-                    verified = got is not None and got[0] == 200 and (json.loads(got[1] or b"{}") or {}).get("verified") is True
-                    problem = None if verified else "BEefy did not verify it" + (f" (HTTP {got[0]})" if got else " (unreachable)")
                 if problem:
                     log_line(f"Store vote refused robot={robot_id!r} name={name!r} repo={repo!r}: {problem}")
                     self._send_json(403, {"__type": "Forbidden", "error": "Unable to star", "message": "Unable to star"})

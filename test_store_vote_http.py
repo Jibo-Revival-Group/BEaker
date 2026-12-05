@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BEacon's Store star over HTTP (with BEefy's check), and the web store reading /store/: python3 test_store_vote_http.py"""
+"""BEacon's Store star over HTTP (BEaker's own checks, BEefy never asked), and the web store reading /store/: python3 test_store_vote_http.py"""
 from __future__ import annotations
 
 import json
@@ -88,29 +88,25 @@ try:
         except OSError:
             time.sleep(0.2)
     assert post(port, astra) == (200, {"repo": "zane/astra", "starred": True, "stars": 6})
-    h = beefy_seen[-1]["headers"]
-    assert h["x-amz-target"] == "Loop_20160324.StoreVote" and h["x-jibo-robotid"] == "Real-Robot" and h["authorization"].startswith("AWS3 "), "BEefy gets the robot's own request"
     assert post(port, astra)[1]["stars"] == 6, "once per robot"
-    # Refused: BEefy doesn't know the robot; BEaker's record of the key isn't a regular robot's; the name changes.
-    asked = len(beefy_seen)
-    for args, why in (((astra, "old-key-2", "Made-Up-Robot"), "BEefy has never heard this robot"),
-                      ((astra, "new-key", "Other-Robot"), "key first seen 2 days ago"),
+    # Refused: BEaker's record of the key isn't a regular robot's; the name changes.
+    for args, why in (((astra, "new-key", "Other-Robot"), "key first seen 2 days ago"),
                       ((astra, "no-serial-key", "Other-Robot"), "key never sent a serial"),
                       ((astra, "idle-key", "Other-Robot"), "key not seen for 5 days"),
                       ((astra, "unknown-key", "Other-Robot"), "key BEaker has never seen"),
                       ((astra, "old-key", "Other-Robot"), "the key starred as Real-Robot before"),
                       ((astra, "old-key-2", None), "no robot name")):
         assert post(port, *args) == (403, {"__type": "Forbidden", "error": "Unable to star", "message": "Unable to star"}), why
-    assert len(beefy_seen) == asked + 1, "BEefy is only asked once BEaker's own checks pass"
+    assert not beefy_seen, "BEefy isn't asked (it can't tell robots apart by name)"
     assert post(port, astra, "old-key-2", "Real-Robot")[1]["stars"] == 6, "a second key for the same robot adds nothing"
     assert post(port, astra, "old-key-2", "Other-Robot")[0] == 403, "and that key is now Real-Robot's"
     assert post(port, astra, None)[0] == 401, "needs a robot key"
     assert post(port, {"repo": "nope/nope", "starred": True})[0] == 404
     assert post(port, {"repo": "../x", "starred": True})[0] == 400 and post(port, {"repo": "Zane/Astra", "starred": "yes"})[0] == 400
     beefy.shutdown(); beefy.server_close()
-    assert post(port, {"repo": "Zane/Astra", "starred": False})[0] == 403, "BEefy unreachable: no star changes"
+    assert post(port, {"repo": "Zane/Astra", "starred": False})[1]["stars"] == 5, "BEefy down: unstarring still works"
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/store/repos/zane/astra", timeout=10) as res:
-        assert res.headers["Access-Control-Allow-Origin"] == "*" and json.loads(res.read())["stargazers_count"] == 6
+        assert res.headers["Access-Control-Allow-Origin"] == "*" and json.loads(res.read())["stargazers_count"] == 5
     status, headers, _ = get(port, "/store/repos/a/b")
     assert status == 404 and headers["Access-Control-Allow-Origin"] == "*"
     status, headers, body = get(port, "/store/manifest.json")
